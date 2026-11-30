@@ -395,9 +395,17 @@ $labels = [
 ];
 $curversion = trim(isset($_REQUEST['version']) ? $_REQUEST['version'] : '');
 
+// A stable install with no generated commons/version.php (a release tarball,
+// or a checkout without hooks) reports System.php's bare release fallback,
+// 1.6.1. stableVersion() answers 1.6.1.0. Both mean build 0 of 1.6.1, and
+// version_compare() calls them different (FOGProject/fogproject#2247). Read a
+// three-part version the way stableVersion() writes one. The reply still
+// echoes what the install sent.
+$compareversion = preg_match('/^\d+\.\d+\.\d+$/', $curversion) ? $curversion . '.0' : $curversion;
+
 $running = '';
 foreach ($versions as $key => $version) {
-    if ($version !== '' && version_compare($curversion, $version, '=')) {
+    if ($version !== '' && version_compare($compareversion, $version, '=')) {
         $running = $key;
         break;
     }
