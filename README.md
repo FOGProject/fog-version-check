@@ -16,7 +16,7 @@ anything else already pointed at this URL.
 | `?stable` `?dev` `?alpha` `?rc` | JSON, any combination — e.g. `{"stable":"1.6.0.0","dev":"1.6.0.7","alpha":"1.6.0-beta.246","rc":"1.6.0"}` |
 | `/version.php` | The bare `VERSION` constant from `config.php`. Vestigial — see that file |
 
-`alpha` is the **beta** branch (`working-1.6`). The parameter predates the branch
+`alpha` is the **beta** branch, the highest `working-X.Y`. The parameter predates the branch
 being called beta and is not renamed, because callers exist that we cannot see.
 
 ## Where each version comes from
@@ -25,7 +25,7 @@ being called beta and is not renamed, because callers exist that we cannot see.
 |---|---|
 | `stable` | the highest release tag shaped `X.Y.Z` or `X.Y.Z.N` from the releases API, with `.0` appended to a three-part tag (`1.6.0` → `1.6.0.0`). A stable install reports the release tag it sits on (`fog-version.sh`), and every release so far is tagged on the stable tip. A higher release tagged off stable would break that |
 | `dev-branch` | the release prefix from `packages/web/src/Base/System.php` (1.5's `lib/fog/system.class.php` as a fallback), **plus the compare API count** (`master...dev-branch`) |
-| `working-1.6` | the release prefix from `packages/web/src/Base/System.php`, **plus a commit count from the GitHub compare API** |
+| `working-X.Y` | the highest `working-X.Y` branch in the git ref list. `X.Y.0-beta` from the branch name, **plus a commit count from the GitHub compare API** |
 | `rc-*` | `packages/web/src/Base/System.php` on the highest `rc-*` branch by version, found in the git ref list. No `rc-*` branch means no rc answer |
 
 An rc branch commits its version (`1.6.0-RC-1`, `-RC-2`, …) into `System.php`,
@@ -37,24 +37,23 @@ changes per release, so it is resolved the way the installer's
 That third row is the whole reason this repo exists rather than a file edited in
 place on the host.
 
-`FOG_VERSION` on `working-1.6` is `git rev-list master..HEAD --count`. Since
+`FOG_VERSION` on a working branch is `X.Y.0-beta.` plus
+`git rev-list master..HEAD --count`. Since
 [GH-1513](https://github.com/FOGProject/fogproject/pull/1513) it is **generated**
 at commit, checkout and install time into the gitignored
-`packages/web/commons/version.php`, because holding a per-branch count in a
-tracked file made every branch open at once conflict on the same line. So
-`System.php` now carries only the bare release fallback, `1.6.0-beta`, with no
-build number — and scraping it the way `stable` and `dev-branch` are scraped
-returns a string no running 1.6 server can ever equal. Every beta install gets
-told it is out of date, forever.
+`packages/web/commons/version.php`. `System.php` on that branch holds the last
+release (`1.8.1` on `working-1.9`), so it cannot supply the prefix. The branch
+name does. The branch is looked up, never written down: when `working-1.6` was
+deleted, a fixed name left this endpoint on `1.6.0-beta.258`.
 
 The count is recovered from GitHub's compare API, which reports exactly that
 number as `ahead_by`:
 
 ```
-/repos/FOGProject/fogproject/compare/master...working-1.6?per_page=1&page=2
+/repos/FOGProject/fogproject/compare/master...working-1.9?per_page=1&page=2
 ```
 
-`per_page=1&page=2` is load-bearing. The `files[]` diff of `master...working-1.6`
+`per_page=1&page=2` is load-bearing. The `files[]` diff of `master...working-X.Y`
 is attached to page 1 only, so asking for page 2 takes the response from ~2.5 MB
 to ~13 KB while `ahead_by` stays present on every page. The API also rejects
 any request that sends no `User-Agent`.
@@ -76,7 +75,7 @@ of its refs has moved, or once it is an hour old:
 |---|---|---|
 | `stable` | the tag list | releases list |
 | `dev` | `master` + `dev-branch` shas | compare |
-| `alpha` | `master` + `working-1.6` shas | compare |
+| `alpha` | `master` + `working-X.Y` shas | compare |
 | `rc` | the `rc-*` branch sha | none |
 
 With no pushes that is 3 API calls an hour. Each `bin/diagnose.php` run adds
