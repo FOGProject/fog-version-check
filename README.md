@@ -13,11 +13,15 @@ anything else already pointed at this URL.
 | Request | Answer |
 |---|---|
 | `POST version=<FOG_VERSION>` | HTML: up to date, or the latest of every branch |
-| `?stable` `?dev` `?alpha` `?rc` | JSON, any combination — e.g. `{"stable":"1.6.0.0","dev":"1.6.0.7","alpha":"1.6.0-beta.246","rc":"1.6.0"}` |
+| `?stable` `?dev` `?beta` `?rc` | JSON, any combination — e.g. `{"stable":"1.6.0.0","dev":"1.6.0.7","beta":"1.6.0-beta.246","rc":"1.6.0"}` |
 | `/version.php` | The bare `VERSION` constant from `config.php`. Vestigial — see that file |
 
-`alpha` is the **beta** branch, the highest `working-X.Y`. The parameter predates the branch
-being called beta and is not renamed, because callers exist that we cannot see.
+`beta` is the highest `working-X.Y` branch. It is a nightly: it can have bugs, but
+it does not break FOG as a whole. An alpha would be new, completely unstable work,
+to use at your own risk. FOG publishes no alpha.
+
+`?alpha` is the old name of `?beta`. It still answers with the beta version,
+because callers may exist that we cannot see. Use `?beta`.
 
 ## Where each version comes from
 
@@ -75,7 +79,7 @@ of its refs has moved, or once it is an hour old:
 |---|---|---|
 | `stable` | the tag list | releases list |
 | `dev` | `master` + `dev-branch` shas | compare |
-| `alpha` | the `working-X.Y` name, `master` + `working-X.Y` shas | compare |
+| `beta` | the `working-X.Y` name, `master` + `working-X.Y` shas | compare |
 | `rc` | the `rc-*` branch sha | none |
 
 With no pushes that is 3 API calls an hour. Each `bin/diagnose.php` run adds
