@@ -198,45 +198,59 @@ function sourceVersion($branch, $path)
 }
 
 /**
- * working-1.6's build number is not in git any more, so it has to be counted.
+ * The beta branch: the highest working-X.Y branch.
  *
- * Since GH-1510 FOG_VERSION on that branch is GENERATED -- written at commit,
- * checkout and install time into the gitignored packages/web/commons/version.php
- * by .githooks/lib/write-version-file.sh. The value is
- * `git rev-list master..HEAD --count`, a property of the commit graph; holding
- * it in a tracked file made every branch open at once conflict on one line.
+ * The branch name changes per release line (working-1.6, then working-1.9),
+ * so it is resolved from refs() and not written here. A fixed name outlives
+ * its branch: every fetch then 404s, and cached() serves the last answer
+ * forever. A name such as working-1.9-hotfix is not a beta line.
  *
- * src/Base/System.php therefore carries only the release fallback, bare
- * '1.6.0-beta' with no build number. Scraping it the way stable and dev-branch
- * are scraped yields a string no running 1.6 server can ever equal, so every
- * beta install gets told it is out of date, forever.
+ * @return string|null the beta branch name, '' when there is none, or null
+ *                     when the refs are unknown
+ */
+function betaBranch()
+{
+    $refs = refs();
+    if ($refs === null) {
+        return null;
+    }
+    $best = '';
+    foreach (array_keys($refs) as $ref) {
+        if (preg_match('#^refs/heads/working-([0-9]+\.[0-9]+)$#', $ref, $m)
+            && ($best === '' || version_compare($m[1], $best, '>'))
+        ) {
+            $best = $m[1];
+        }
+    }
+
+    return $best === '' ? '' : 'working-' . $best;
+}
+
+/**
+ * The version an install of $branch reports: X.Y.0-beta.<count>.
  *
- * GitHub's compare API reports that same count as `ahead_by`, so the version is
- * reassembled here exactly as fog-version.sh builds it: prefix, dot, count.
+ * Built the way fogproject's fog-version.sh builds it. The prefix comes from
+ * the branch NAME, because System.php on a working branch holds the last
+ * release (1.8.1 on working-1.9). The count is
+ * `git rev-list master..HEAD --count`, which GitHub's compare API reports as
+ * `ahead_by`.
  *
  * per_page=1&page=2 is what keeps this cheap. The files[] diff of
- * master...working-1.6 is enormous and is only attached to page 1, so asking
+ * master...working-X.Y is enormous and is only attached to page 1, so asking
  * for page 2 takes the response from ~2.5MB to ~13KB; ahead_by is on every
- * page. It is called only after master or working-1.6 moves; see $versions.
+ * page. It is called only after master or the beta branch moves; see $versions.
  */
-function betaVersion()
+function betaVersion($branch)
 {
-    $prefix = sourceVersion('working-1.6', 'packages/web/src/Base/System.php');
-    if ($prefix === '') {
-        return '';
-    }
-    // Tolerate the fallback ever gaining a build number of its own again.
-    $prefix = preg_replace('/\.[0-9]+$/', '', $prefix);
-
     $compare = json_decode(
-        httpGet(REPO_API . '/compare/' . headRef('master') . '...' . headRef('working-1.6') . '?per_page=1&page=2'),
+        httpGet(REPO_API . '/compare/' . headRef('master') . '...' . headRef($branch) . '?per_page=1&page=2'),
         true
     );
     if (!isset($compare['ahead_by'])) {
         return '';
     }
 
-    return $prefix . '.' . $compare['ahead_by'];
+    return substr($branch, strlen('working-')) . '.0-beta.' . $compare['ahead_by'];
 }
 
 /**
@@ -354,6 +368,7 @@ function stableVersion()
 // only after one of those refs moves (or CACHE_MAX_AGE passes). README.md,
 // "API budget", has the numbers.
 $rcBranch = rcBranch();
+$betaBranch = betaBranch();
 $versions = [
     'stable' => cached('stable-version.txt', tagsKey(), function (&$key) {
         $version = stableVersion();
@@ -366,7 +381,16 @@ $versions = [
         return $version;
     }),
     'dev' => cached('dev-branch-version.txt', headsKey('master', 'dev-branch'), 'devVersion'),
-    'alpha' => cached('betabranch-version.txt', headsKey('master', 'working-1.6'), 'betaVersion'),
+    // No working branch is an answer too, the same as rc below.
+    'alpha' => $betaBranch === '' ? '' : cached(
+        'betabranch-version.txt',
+        // The name is in the key because the version prefix comes from it: a
+        // new line can start at the same commit as the old one.
+        $betaBranch === null ? null : $betaBranch . ' ' . headsKey('master', $betaBranch),
+        function () use ($betaBranch) {
+            return $betaBranch ? betaVersion($betaBranch) : '';
+        }
+    ),
     // No rc branch between releases is an answer, not a failure: report none,
     // rather than the cached value of an rc branch that no longer exists.
     'rc' => $rcBranch === '' ? '' : cached(

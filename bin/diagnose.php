@@ -93,7 +93,6 @@ $sources = [
     // 1.6 since the 1.6.0 release: lib/fog/system.class.php is gone (404).
     'stable' => "$raw/stable/packages/web/src/Base/System.php",
     'dev-branch' => "$raw/dev-branch/packages/web/src/Base/System.php",
-    'working-1.6' => "$raw/working-1.6/packages/web/src/Base/System.php",
 ];
 foreach ($sources as $branch => $url) {
     $res = get($url);
@@ -120,22 +119,6 @@ line(
         ? "HTTP {$res['code']} -> highest release " . end($tags)
         : "HTTP {$res['code']} {$res['err']}"
 );
-// working-1.6 carries only the release fallback since GH-1513 made FOG_VERSION
-// a generated file, so its build number has to be counted. See index.php.
-$res = get('https://api.github.com/repos/FOGProject/fogproject/compare/master...working-1.6?per_page=1&page=2');
-$cmp = json_decode($res['body'], true);
-line(
-    'compare API ahead_by',
-    isset($cmp['ahead_by']),
-    isset($cmp['ahead_by'])
-        ? "HTTP {$res['code']} -> {$cmp['ahead_by']} commits"
-        : sprintf(
-            'HTTP %s %s %s',
-            $res['code'],
-            $res['err'],
-            isset($cmp['message']) ? '-- ' . $cmp['message'] : ''
-        )
-);
 // index.php keys every answer on the git refs, read from git's smart-HTTP
 // ref list rather than the API. If this fails, every answer goes stale.
 $res = get('https://github.com/FOGProject/fogproject.git/info/refs?service=git-upload-pack');
@@ -145,6 +128,34 @@ line(
     $refs !== null,
     $refs !== null ? "HTTP {$res['code']} -> " . count($refs) . ' refs' : "HTTP {$res['code']} {$res['err']}"
 );
+// The beta branch is the highest working-X.Y, whose name changes per release
+// line. Its version is the branch name plus a commit count. See index.php.
+$beta = '';
+foreach ($refs !== null ? $refs : [] as $ref) {
+    if (preg_match('#^refs/heads/working-([0-9]+\.[0-9]+)$#', $ref, $m)
+        && ($beta === '' || version_compare($m[1], $beta, '>'))
+    ) {
+        $beta = $m[1];
+    }
+}
+if ($beta === '') {
+    line('beta branch', $refs !== null, $refs !== null ? 'none published' : 'refs unknown');
+} else {
+    $res = get("https://api.github.com/repos/FOGProject/fogproject/compare/master...working-$beta?per_page=1&page=2");
+    $cmp = json_decode($res['body'], true);
+    line(
+        "compare working-$beta",
+        isset($cmp['ahead_by']),
+        isset($cmp['ahead_by'])
+            ? "HTTP {$res['code']} -> $beta.0-beta.{$cmp['ahead_by']}"
+            : sprintf(
+                'HTTP %s %s %s',
+                $res['code'],
+                $res['err'],
+                isset($cmp['message']) ? '-- ' . $cmp['message'] : ''
+            )
+    );
+}
 // The release candidate lives on the highest rc-* branch, whose name changes
 // per release. Resolved the same way as index.php and the installer.
 $rc = '';
@@ -190,6 +201,10 @@ foreach (['stable-version.txt', 'dev-branch-version.txt', 'betabranch-version.tx
     // this file, so its old value would only mislead.
     if ($name === 'rc-version.txt' && $refs !== null && $rc === '') {
         line($name, true, 'not used -- no rc branch, the endpoint answers none');
+        continue;
+    }
+    if ($name === 'betabranch-version.txt' && $refs !== null && $beta === '') {
+        line($name, true, 'not used -- no working branch, the endpoint answers none');
         continue;
     }
     $age = time() - filemtime($path);
