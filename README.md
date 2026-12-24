@@ -75,7 +75,7 @@ of its refs has moved, or once it is an hour old:
 |---|---|---|
 | `stable` | the tag list | releases list |
 | `dev` | `master` + `dev-branch` shas | compare |
-| `alpha` | `master` + `working-X.Y` shas | compare |
+| `alpha` | the `working-X.Y` name, `master` + `working-X.Y` shas | compare |
 | `rc` | the `rc-*` branch sha | none |
 
 With no pushes that is 3 API calls an hour. Each `bin/diagnose.php` run adds

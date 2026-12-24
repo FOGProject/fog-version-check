@@ -384,7 +384,9 @@ $versions = [
     // No working branch is an answer too, the same as rc below.
     'alpha' => $betaBranch === '' ? '' : cached(
         'betabranch-version.txt',
-        $betaBranch === null ? null : headsKey('master', $betaBranch),
+        // The name is in the key because the version prefix comes from it: a
+        // new line can start at the same commit as the old one.
+        $betaBranch === null ? null : $betaBranch . ' ' . headsKey('master', $betaBranch),
         function () use ($betaBranch) {
             return $betaBranch ? betaVersion($betaBranch) : '';
         }
