@@ -50,7 +50,13 @@ function currentBranch($version, array $versions)
         $version .= '.0';
     }
     $reached = function ($key) use ($version, $versions) {
-        return $versions[$key] !== '' && version_compare($version, $versions[$key], '>=');
+        if ($versions[$key] !== '') {
+            return version_compare($version, $versions[$key], '>=');
+        }
+        // The file lists no such branch yet. A first beta or rc is newer than
+        // every release; one left from a finished line is not.
+        return version_compare($version, $versions['stable'], '>')
+            && version_compare($version, $versions['dev'], '>');
     };
     if (preg_match('/^\d+\.\d+\.\d+-beta\.\d+$/D', $version)) {
         return $reached('beta') ? 'beta' : '';
@@ -82,6 +88,14 @@ $versions = publishedVersions();
 // ?alpha is the old name of ?beta. It still answers, for callers we cannot see.
 $requested = array_intersect_key($versions + ['alpha' => $versions['beta']], $_REQUEST);
 if ($requested) {
+    // The 1.5 updater reads stable or dev, and takes an empty value as a new
+    // version to download. An error with no body makes it stop instead.
+    foreach (['stable', 'dev'] as $key) {
+        if (isset($requested[$key]) && $requested[$key] === '') {
+            http_response_code(503);
+            exit;
+        }
+    }
     header('Content-Type: application/json');
     echo json_encode($requested);
     exit;
