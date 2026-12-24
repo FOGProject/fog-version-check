@@ -5,7 +5,7 @@
  *     sudo -u nginx php /var/www/html/website/version/bin/diagnose.php
  *
  * Answers the only question that ever comes up here -- "the site is reporting
- * the wrong version, is that GitHub, the cache, or the deploy?" -- by checking
+ * the wrong version, is that the build, the sync, or the deploy?" -- by checking
  * the three independently.
  *
  * Deliberately shares NO code with index.php. A diagnostic built on the thing
@@ -56,15 +56,10 @@ line(
 );
 if (is_readable($index)) {
     line('index.php modified', true, date('Y-m-d H:i:s', filemtime($index)));
-    // The fingerprint that separates this file from older ones: only the
-    // version that keys its cache on the git refs reads REPO_REFS. Older ones
-    // spend four API calls on every refresh.
-    $src = file_get_contents($index);
-    line(
-        'is the repo version',
-        strpos($src, 'REPO_REFS') !== false,
-        strpos($src, 'REPO_REFS') !== false ? 'yes' : 'NO -- an older index.php is on disk'
-    );
+    // The fingerprint that separates this file from older ones, which asked
+    // GitHub themselves.
+    $new = strpos(file_get_contents($index), 'VERSIONS_FILE') !== false;
+    line('reads versions.json', $new, $new ? 'yes' : 'NO -- an older index.php is on disk');
 }
 // The classic "I replaced the file and nothing changed": php-fpm is serving a
 // cached COMPILE of the previous file. Only a reload clears it.
@@ -87,144 +82,30 @@ if (function_exists('opcache_get_configuration')) {
     line('opcache revalidation', true, 'opcache not loaded in this SAPI');
 }
 
-head('GitHub');
-$raw = 'https://raw.githubusercontent.com/FOGProject/fogproject';
-$sources = [
-    // 1.6 since the 1.6.0 release: lib/fog/system.class.php is gone (404).
-    'stable' => "$raw/stable/packages/web/src/Base/System.php",
-    'dev-branch' => "$raw/dev-branch/packages/web/src/Base/System.php",
-];
-foreach ($sources as $branch => $url) {
-    $res = get($url);
-    $ver = preg_match("/FOG_VERSION',\s*'([0-9A-Za-z.-]+)'/", $res['body'], $m) ? $m[1] : '';
-    line(
-        "source $branch",
-        $ver !== '',
-        $ver !== '' ? "HTTP {$res['code']} -> $ver" : "HTTP {$res['code']} {$res['err']}"
-    );
-}
-// stable is answered from the newest release tag, not from a source file.
-// See stableVersion() in index.php.
-$res = get('https://api.github.com/repos/FOGProject/fogproject/releases?per_page=100');
-$rels = json_decode($res['body'], true);
-$tags = is_array($rels) ? array_values(array_filter(array_map(function ($r) {
-    $t = isset($r['tag_name']) ? $r['tag_name'] : '';
-    return preg_match('/^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$/', $t) ? $t : '';
-}, $rels))) : [];
-usort($tags, 'version_compare');
-line(
-    'releases API (stable)',
-    count($tags) > 0,
-    count($tags) > 0
-        ? "HTTP {$res['code']} -> highest release " . end($tags)
-        : "HTTP {$res['code']} {$res['err']}"
-);
-// index.php keys every answer on the git refs, read from git's smart-HTTP
-// ref list rather than the API. If this fails, every answer goes stale.
-$res = get('https://github.com/FOGProject/fogproject.git/info/refs?service=git-upload-pack');
-$refs = preg_match_all('#[0-9a-f]{40} (refs/[^\x00\n]+)#', $res['body'], $m) ? $m[1] : null;
-line(
-    'git refs (info/refs)',
-    $refs !== null,
-    $refs !== null ? "HTTP {$res['code']} -> " . count($refs) . ' refs' : "HTTP {$res['code']} {$res['err']}"
-);
-// The beta branch is the highest working-X.Y, whose name changes per release
-// line. Its version is the branch name plus a commit count. See index.php.
-$beta = '';
-foreach ($refs !== null ? $refs : [] as $ref) {
-    if (preg_match('#^refs/heads/working-([0-9]+\.[0-9]+)$#', $ref, $m)
-        && ($beta === '' || version_compare($m[1], $beta, '>'))
-    ) {
-        $beta = $m[1];
-    }
-}
-if ($beta === '') {
-    line('beta branch', $refs !== null, $refs !== null ? 'none published' : 'refs unknown');
-} else {
-    $res = get("https://api.github.com/repos/FOGProject/fogproject/compare/master...working-$beta?per_page=1&page=2");
-    $cmp = json_decode($res['body'], true);
-    line(
-        "compare working-$beta",
-        isset($cmp['ahead_by']),
-        isset($cmp['ahead_by'])
-            ? "HTTP {$res['code']} -> $beta.0-beta.{$cmp['ahead_by']}"
-            : sprintf(
-                'HTTP %s %s %s',
-                $res['code'],
-                $res['err'],
-                isset($cmp['message']) ? '-- ' . $cmp['message'] : ''
-            )
-    );
-}
-// The release candidate lives on the highest rc-* branch, whose name changes
-// per release. Resolved the same way as index.php and the installer.
-$rc = '';
-foreach ($refs !== null ? $refs : [] as $ref) {
-    if (preg_match('#^refs/heads/rc-([0-9][0-9.]*)$#', $ref, $m)
-        && ($rc === '' || version_compare($m[1], $rc, '>'))
-    ) {
-        $rc = $m[1];
-    }
-}
-if ($rc === '') {
-    // No rc-* branch is a real state between releases, not a failure.
-    line('rc branch', $refs !== null, $refs !== null ? 'none published' : 'refs unknown');
-} else {
-    $res = get("$raw/rc-$rc/packages/web/src/Base/System.php");
-    $ver = preg_match("/FOG_VERSION',\s*'([0-9A-Za-z.-]+)'/", $res['body'], $m) ? $m[1] : '';
-    line(
-        "source rc-$rc",
-        $ver !== '',
-        $ver !== '' ? "HTTP {$res['code']} -> $ver" : "HTTP {$res['code']} {$res['err']}"
-    );
-}
-$rl = json_decode(get('https://api.github.com/rate_limit')['body'], true);
-if (isset($rl['resources']['core'])) {
-    $core = $rl['resources']['core'];
-    line(
-        'API rate limit',
-        $core['remaining'] > 0,
-        "{$core['remaining']}/{$core['limit']} left, resets " . date('H:i:s', $core['reset'])
-    );
-}
-
-head('Cache');
-$dir = $root . '/cache';
-line('cache/ writable', is_writable($dir), $dir);
-foreach (['stable-version.txt', 'dev-branch-version.txt', 'betabranch-version.txt', 'rc-version.txt'] as $name) {
-    $path = "$dir/$name";
-    if (!file_exists($path)) {
-        line($name, true, 'absent -- will be fetched on the next request');
+head('versions.json');
+// index.php reads the web root's copy. The website build writes the file and
+// the server's fog-sync-site cron job copies it, so an old copy means one of
+// those two stopped. GitHub Pages holds the newest build, which tells them apart.
+$file = dirname($root) . '/versions.json';
+$local = json_decode((string) @file_get_contents($file), true);
+line('readable', is_array($local), $file);
+$pages = get('https://fogproject.github.io/fogproject.org/versions.json');
+$built = json_decode($pages['body'], true);
+line('newest build', is_array($built), "HTTP {$pages['code']} {$pages['err']}");
+foreach (['web root' => $local, 'newest build' => $built] as $label => $data) {
+    if (!is_array($data) || !isset($data['generated'])) {
         continue;
     }
-    // With no rc-* branch the endpoint answers rc as none and never reads
-    // this file, so its old value would only mislead.
-    if ($name === 'rc-version.txt' && $refs !== null && $rc === '') {
-        line($name, true, 'not used -- no rc branch, the endpoint answers none');
-        continue;
+    // Builds are hourly, but GitHub can start a scheduled one hours late.
+    $age = time() - strtotime($data['generated']);
+    line("$label age", $age < 6 * 3600, sprintf('%s, %d min old', $data['generated'], $age / 60));
+    foreach (['stable', 'dev', 'beta', 'rc'] as $key) {
+        line("$label $key", true, isset($data[$key]) ? $data[$key] : 'none published');
     }
-    if ($name === 'betabranch-version.txt' && $refs !== null && $beta === '') {
-        line($name, true, 'not used -- no working branch, the endpoint answers none');
-        continue;
-    }
-    $age = time() - filemtime($path);
-    line(
-        $name,
-        true,
-        sprintf('%-18s %ds old%s', trim(file_get_contents($path)), $age, $age > 300 ? ' (re-asked once its refs move, or at 3600s)' : '')
-    );
 }
-$path = "$dir/refs.txt";
-line(
-    'refs.txt',
-    true,
-    file_exists($path)
-        ? count(file($path)) . ' refs, ' . (time() - filemtime($path)) . 's old'
-        : 'absent -- will be fetched on the next request'
-);
 
 head($fail ? "$fail check(s) FAILED" : 'All checks passed');
-echo "\nTo force a refresh, delete the cache and hit the endpoint:\n";
-echo "  rm -f $dir/*.txt && curl -s 'https://fogproject.org/version/index.php?stable&dev&beta&rc'\n\n";
+echo "\nWeb root old, newest build fresh: the sync stopped. Run /usr/local/sbin/fog-sync-site --apply\n";
+echo "Both old: the build stopped. See the Actions tab of FOGProject/fogproject.org\n\n";
 
 exit($fail ? 1 : 0);

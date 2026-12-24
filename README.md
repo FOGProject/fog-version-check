@@ -25,74 +25,16 @@ because callers may exist that we cannot see. Use `?beta`.
 
 ## Where each version comes from
 
-| Branch | Source |
-|---|---|
-| `stable` | the highest release tag shaped `X.Y.Z` or `X.Y.Z.N` from the releases API, with `.0` appended to a three-part tag (`1.6.0` → `1.6.0.0`). A stable install reports the release tag it sits on (`fog-version.sh`), and every release so far is tagged on the stable tip. A higher release tagged off stable would break that |
-| `dev-branch` | the release prefix from `packages/web/src/Base/System.php` (1.5's `lib/fog/system.class.php` as a fallback), **plus the compare API count** (`master...dev-branch`) |
-| `working-X.Y` | the highest `working-X.Y` branch in the git ref list. `X.Y.0-beta` from the branch name, **plus a commit count from the GitHub compare API** |
-| `rc-*` | `packages/web/src/Base/System.php` on the highest `rc-*` branch by version, found in the git ref list. No `rc-*` branch means no rc answer |
+From `versions.json` in the web root. The website build writes it:
+`tools/fetch-versions.sh` in
+[FOGProject/fogproject.org](https://github.com/FOGProject/fogproject.org) says how
+each version is worked out. This service only reads the file and compares, so it
+never calls GitHub.
 
-An rc branch commits its version (`1.6.0-RC-1`, `-RC-2`, …) into `System.php`,
-so the source is exactly what a running RC server reports. The branch name
-changes per release, so it is resolved the way the installer's
-`channelToBranch` does it: highest version wins, and `rc-1.6.10` beats
-`rc-1.6.2`.
-
-That third row is the whole reason this repo exists rather than a file edited in
-place on the host.
-
-`FOG_VERSION` on a working branch is `X.Y.0-beta.` plus
-`git rev-list master..HEAD --count`. Since
-[GH-1513](https://github.com/FOGProject/fogproject/pull/1513) it is **generated**
-at commit, checkout and install time into the gitignored
-`packages/web/commons/version.php`. `System.php` on that branch holds the last
-release (`1.8.1` on `working-1.9`), so it cannot supply the prefix. The branch
-name does. The branch is looked up, never written down: when `working-1.6` was
-deleted, a fixed name left this endpoint on `1.6.0-beta.258`.
-
-The count is recovered from GitHub's compare API, which reports exactly that
-number as `ahead_by`:
-
-```
-/repos/FOGProject/fogproject/compare/master...working-1.9?per_page=1&page=2
-```
-
-`per_page=1&page=2` is load-bearing. The `files[]` diff of `master...working-X.Y`
-is attached to page 1 only, so asking for page 2 takes the response from ~2.5 MB
-to ~13 KB while `ahead_by` stays present on every page. The API also rejects
-any request that sends no `User-Agent`.
-
-### API budget
-
-Unauthenticated GitHub allows 60 API requests an hour per IP, and
-`download.php` on the same host shares that IP. On 2026-11-16 this endpoint
-spent 48 an hour (four calls per 300-second refresh) and the download page ran
-out.
-
-So every answer is keyed on the git refs it depends on. One fetch of
-`https://github.com/FOGProject/fogproject.git/info/refs?service=git-upload-pack`
-(git's own ref list, not the API, so it does not count) every 300 seconds gives
-the sha of every branch and tag. An answer goes back to the API only when one
-of its refs has moved, or once it is an hour old:
-
-| Answer | Key | API call |
-|---|---|---|
-| `stable` | the tag list | releases list |
-| `dev` | `master` + `dev-branch` shas | compare |
-| `beta` | the `working-X.Y` name, `master` + `working-X.Y` shas | compare |
-| `rc` | the `rc-*` branch sha | none |
-
-With no pushes that is 3 API calls an hour. Each `bin/diagnose.php` run adds
-two more.
-
-One exception: `stable` is not pinned to the tag list while the highest
-`X.Y.Z(.N)` tag has no published (non-draft, non-prerelease) release. It then
-asks the releases API every 300 s, 12 an hour, until the release is published.
-A release-shaped tag that is never released keeps it there: still under the
-limit, but worth fixing by releasing or deleting that tag.
-
-If the ref list itself cannot be fetched, every answer stays on the last refs
-seen until it can.
+The file is as old as the last website build. A server that just updated can be
+newer than it, so a version at or above the published one counts as current. If the
+file cannot be read, the answer says so. It never says "not current" without a
+version to compare with.
 
 ## Deploy
 
@@ -104,15 +46,10 @@ is not reachable at `fogproject.org/version/`.
 cd /var/www/html/website
 mv version version.pre-repo                      # keep the old copy until this is proven
 git clone https://github.com/FOGProject/fog-version-check.git version
-chown -R nginx:nginx version/cache               # ONLY cache/ -- see below
 php version/bin/diagnose.php
 ```
 
-Only `cache/` is writable by the web user. Nothing that serves a request can
-then rewrite `index.php`, which is the point of not making the checkout writable.
-
-The `cache/*.txt` files are runtime state and gitignored. Deleting them
-costs one GitHub fetch.
+Nothing here needs to be writable by the web user.
 
 ## Updating
 
@@ -130,10 +67,10 @@ classic symptom is replacing the file and seeing the old behavior unchanged.
 sudo -u nginx php /var/www/html/website/version/bin/diagnose.php
 ```
 
-Checks the deploy (right file on disk, opcache revalidation), GitHub (every
-source, the rc branch lookup, the compare API, the rate limit) and the cache (writable, contents,
-age) — independently, sharing no code with `index.php`, so it can tell you the
-endpoint itself is broken. Exit status is non-zero if anything failed.
+Checks the deploy (right file on disk, opcache revalidation), the web root's
+`versions.json`, and the newest build on GitHub Pages. It shares no code with
+`index.php`, so it can tell you the endpoint itself is broken. Exit status is
+non-zero if anything failed.
 
 ## The agent release manifest
 
