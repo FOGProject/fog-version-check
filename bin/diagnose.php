@@ -225,6 +225,6 @@ line(
 
 head($fail ? "$fail check(s) FAILED" : 'All checks passed');
 echo "\nTo force a refresh, delete the cache and hit the endpoint:\n";
-echo "  rm -f $dir/*.txt && curl -s 'https://fogproject.org/version/index.php?stable&dev&alpha&rc'\n\n";
+echo "  rm -f $dir/*.txt && curl -s 'https://fogproject.org/version/index.php?stable&dev&beta&rc'\n\n";
 
 exit($fail ? 1 : 0);

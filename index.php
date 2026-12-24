@@ -360,9 +360,9 @@ function stableVersion()
     return substr_count($best, '.') === 2 ? $best . '.0' : $best;
 }
 
-// Keyed by the request parameter each one answers to. 'alpha' is the beta
-// branch: the parameter predates the branch being called beta and is a public
-// contract with anything already calling this endpoint, so it stays.
+// Keyed by the request parameter each one answers to. 'beta' is the working-X.Y
+// branch: a nightly that can have bugs but does not break FOG as a whole. FOG
+// publishes no alpha.
 //
 // Each answer is keyed on the refs it is computed from, so the API is asked
 // only after one of those refs moves (or CACHE_MAX_AGE passes). README.md,
@@ -382,7 +382,7 @@ $versions = [
     }),
     'dev' => cached('dev-branch-version.txt', headsKey('master', 'dev-branch'), 'devVersion'),
     // No working branch is an answer too, the same as rc below.
-    'alpha' => $betaBranch === '' ? '' : cached(
+    'beta' => $betaBranch === '' ? '' : cached(
         'betabranch-version.txt',
         // The name is in the key because the version prefix comes from it: a
         // new line can start at the same commit as the old one.
@@ -402,8 +402,9 @@ $versions = [
     ),
 ];
 
-// JSON: any combination of ?stable, ?dev, ?alpha, ?rc returns just those.
-$requested = array_intersect_key($versions, $_REQUEST);
+// JSON: any combination of ?stable, ?dev, ?beta, ?rc returns just those.
+// ?alpha is the old name of ?beta. It still answers, for callers we cannot see.
+$requested = array_intersect_key($versions + ['alpha' => $versions['beta']], $_REQUEST);
 if ($requested) {
     header('Content-Type: application/json');
     echo json_encode($requested);
@@ -414,7 +415,7 @@ if ($requested) {
 $labels = [
     'stable' => 'stable',
     'dev' => 'dev-branch',
-    'alpha' => 'beta-branch',
+    'beta' => 'beta-branch',
     'rc' => 'release-candidate',
 ];
 $curversion = trim(isset($_REQUEST['version']) ? $_REQUEST['version'] : '');
