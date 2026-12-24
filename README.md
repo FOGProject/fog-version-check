@@ -42,7 +42,8 @@ That third row is the whole reason this repo exists rather than a file edited in
 place on the host.
 
 `FOG_VERSION` on a working branch is `X.Y.0-beta.` plus
-`git rev-list master..HEAD --count`. Since
+the number of commits since the 1.6.0 release commit (`BETA_BASE`), which never
+moves, so a release cannot lower it. Since
 [GH-1513](https://github.com/FOGProject/fogproject/pull/1513) it is **generated**
 at commit, checkout and install time into the gitignored
 `packages/web/commons/version.php`. `System.php` on that branch holds the last
@@ -54,10 +55,10 @@ The count is recovered from GitHub's compare API, which reports exactly that
 number as `ahead_by`:
 
 ```
-/repos/FOGProject/fogproject/compare/master...working-1.9?per_page=1&page=2
+/repos/FOGProject/fogproject/compare/e445a422e9512ffe1a8e8ab57490dde1165f7de5...working-1.9?per_page=1&page=2
 ```
 
-`per_page=1&page=2` is load-bearing. The `files[]` diff of `master...working-X.Y`
+`per_page=1&page=2` is load-bearing. The `files[]` diff of `BETA_BASE...working-X.Y`
 is attached to page 1 only, so asking for page 2 takes the response from ~2.5 MB
 to ~13 KB while `ahead_by` stays present on every page. The API also rejects
 any request that sends no `User-Agent`.
@@ -79,7 +80,7 @@ of its refs has moved, or once it is an hour old:
 |---|---|---|
 | `stable` | the tag list | releases list |
 | `dev` | `master` + `dev-branch` shas | compare |
-| `beta` | the `working-X.Y` name, `master` + `working-X.Y` shas | compare |
+| `beta` | the `working-X.Y` name and sha | compare |
 | `rc` | the `rc-*` branch sha | none |
 
 With no pushes that is 3 API calls an hour. Each `bin/diagnose.php` run adds

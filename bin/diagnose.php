@@ -141,7 +141,7 @@ foreach ($refs !== null ? $refs : [] as $ref) {
 if ($beta === '') {
     line('beta branch', $refs !== null, $refs !== null ? 'none published' : 'refs unknown');
 } else {
-    $res = get("https://api.github.com/repos/FOGProject/fogproject/compare/master...working-$beta?per_page=1&page=2");
+    $res = get("https://api.github.com/repos/FOGProject/fogproject/compare/e445a422e9512ffe1a8e8ab57490dde1165f7de5...working-$beta?per_page=1&page=2");
     $cmp = json_decode($res['body'], true);
     line(
         "compare working-$beta",
