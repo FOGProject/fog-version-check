@@ -17,6 +17,10 @@ const REPO_API  = 'https://api.github.com/repos/FOGProject/fogproject';
 // response. It is not the REST API, so it does not count against the 60 calls
 // an hour this host's IP gets, a limit download.php on the same host shares.
 const REPO_REFS = 'https://github.com/FOGProject/fogproject.git/info/refs?service=git-upload-pack';
+// Where the Beta count starts: the 1.6.0 release commit, beta_base in
+// fogproject's .githooks/lib/fog-version.sh. A count from master dropped at
+// every release (FOGProject/fogproject#3648).
+const BETA_BASE = 'e445a422e9512ffe1a8e8ab57490dde1165f7de5';
 const CACHE_TTL = 300;
 // An answer whose inputs have not moved is still re-asked after this long, in
 // case GitHub changed something no ref shows (a release flipped to prerelease).
@@ -232,18 +236,18 @@ function betaBranch()
  * Built the way fogproject's fog-version.sh builds it. The prefix comes from
  * the branch NAME, because System.php on a working branch holds the last
  * release (1.8.1 on working-1.9). The count is
- * `git rev-list master..HEAD --count`, which GitHub's compare API reports as
+ * `git rev-list BETA_BASE..HEAD --count`, which GitHub's compare API reports as
  * `ahead_by`.
  *
  * per_page=1&page=2 is what keeps this cheap. The files[] diff of
- * master...working-X.Y is enormous and is only attached to page 1, so asking
+ * BETA_BASE...working-X.Y is enormous and is only attached to page 1, so asking
  * for page 2 takes the response from ~2.5MB to ~13KB; ahead_by is on every
- * page. It is called only after master or the beta branch moves; see $versions.
+ * page. It is called only after the beta branch moves; see $versions.
  */
 function betaVersion($branch)
 {
     $compare = json_decode(
-        httpGet(REPO_API . '/compare/' . headRef('master') . '...' . headRef($branch) . '?per_page=1&page=2'),
+        httpGet(REPO_API . '/compare/' . BETA_BASE . '...' . headRef($branch) . '?per_page=1&page=2'),
         true
     );
     if (!isset($compare['ahead_by'])) {
@@ -386,7 +390,7 @@ $versions = [
         'betabranch-version.txt',
         // The name is in the key because the version prefix comes from it: a
         // new line can start at the same commit as the old one.
-        $betaBranch === null ? null : $betaBranch . ' ' . headsKey('master', $betaBranch),
+        $betaBranch === null ? null : $betaBranch . ' ' . BETA_BASE . ' ' . headsKey($betaBranch),
         function () use ($betaBranch) {
             return $betaBranch ? betaVersion($betaBranch) : '';
         }
